@@ -12,7 +12,7 @@ CENTER_LAT = -34.7170609
 CENTER_LNG = -58.37529
 
 # Configuración de búsqueda
-RADIO_TOTAL_METROS = 5000  # Radio total a cubrir
+RADIO_TOTAL_METROS = 3000  # Radio total a cubrir
 RADIO_GRID_METROS = 500    # Radio de cada "burbuja" de búsqueda
 STEP_METROS = 450          # Distancia entre centros de burbujas (menor a 2*RADIO_GRID para solapamiento)
 
@@ -55,6 +55,17 @@ def generate_grid(center_lat, center_lng, max_radius, step_meters):
     print(f"-> Se generaron {len(points)} puntos de búsqueda.")
     return points
 
+def calculate_distance(lat1, lon1, lat2, lon2):
+    # Haversine formula
+    R = 6371000  # Radio de la Tierra en metros
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    delta_phi = math.radians(lat2 - lat1)
+    delta_lambda = math.radians(lon2 - lon1)
+    a = math.sin(delta_phi / 2)**2 + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2)**2
+    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+    return R * c
+
 def obtener_salones_google():
     salones_dict = {}  # Diccionario para deduplicar por place_id
     
@@ -93,10 +104,19 @@ def obtener_salones_google():
                 try:
                     detalles = gmaps.place(
                         place_id=place_id,
-                        fields=['name', 'formatted_address', 'formatted_phone_number', 'website', 'rating', 'url'],
+                        fields=['name', 'formatted_address', 'formatted_phone_number', 'website', 'rating', 'url', 'geometry'],
                         language='es'
                     ).get('result', {})
                     
+                    # Calcular distancia
+                    loc = detalles.get('geometry', {}).get('location', {})
+                    place_lat = loc.get('lat')
+                    place_lng = loc.get('lng')
+                    
+                    dist_metros = 0
+                    if place_lat and place_lng:
+                         dist_metros = calculate_distance(CENTER_LAT, CENTER_LNG, place_lat, place_lng)
+
                     info = {
                         "Nombre": detalles.get('name'),
                         "Dirección": detalles.get('formatted_address'),
@@ -104,9 +124,11 @@ def obtener_salones_google():
                         "Sitio Web": detalles.get('website', 'No disponible'),
                         "Google Maps Link": detalles.get('url'),
                         "Calificación": detalles.get('rating', 'Sin calificar'),
+                        "Distancia (m)": int(round(dist_metros, 0)),
                         "Place ID": place_id,
                         "Lat Búsqueda": lat,
                         "Lng Búsqueda": lng
+                        
                     }
                     
                     salones_dict[place_id] = info
