@@ -1,6 +1,7 @@
 import googlemaps
 import pandas as pd
 import time
+import math
 
 # 1. Configuración
 API_KEY = 'AIzaSyCF4GEREeZYS5laYt9Wd8nB3RZEP9NaGJs'
@@ -10,59 +11,140 @@ gmaps = googlemaps.Client(key=API_KEY)
 CENTER_LAT = -34.7170609
 CENTER_LNG = -58.37529
 
+# Configuración de búsqueda
+RADIO_TOTAL_METROS = 5000  # Radio total a cubrir
+RADIO_GRID_METROS = 500    # Radio de cada "burbuja" de búsqueda
+STEP_METROS = 450          # Distancia entre centros de burbujas (menor a 2*RADIO_GRID para solapamiento)
+
+def generate_grid(center_lat, center_lng, max_radius, step_meters):
+    """
+    Genera una lista de coordenadas (lat, lng) que cubren un área circular
+    definida por max_radius, utilizando una cuadrícula con separación step_meters.
+    """
+    points = []
+    
+    # Aproximación de metros a grados
+    # 1 grado latitud ~= 111.32 km
+    # 1 grado longitud ~= 40075 km * cos(lat) / 360
+    lat_step = step_meters / 111320.0
+    lng_step = step_meters / (40075000.0 * math.cos(math.radians(center_lat)) / 360.0)
+    
+    # Calcular cuántos pasos caben en el radio (hacemos un cuadrado que cubra el círculo)
+    steps_count = int(math.ceil(max_radius / step_meters))
+    
+    print(f"Generando cuadrícula de búsqueda...")
+    print(f"Centro: {center_lat}, {center_lng}")
+    print(f"Radio total: {max_radius}m | Radio burbuja: {RADIO_GRID_METROS}m | Paso: {step_meters}m")
+
+    for i in range(-steps_count, steps_count + 1):
+        for j in range(-steps_count, steps_count + 1):
+            # Calcular offset en metros
+            dy = i * step_meters
+            dx = j * step_meters
+            
+            # Verificar si el punto está dentro del radio de interés (+ un margen)
+            dist_from_center = math.sqrt(dx*dx + dy*dy)
+            
+            # Si el punto está razonablemente dentro del área de interés
+            # (Usamos max_radius + RADIO_GRID_METROS/2 para no descartar bordes)
+            if dist_from_center <= (max_radius + RADIO_GRID_METROS/2):
+                new_lat = center_lat + (i * lat_step)
+                new_lng = center_lng + (j * lng_step)
+                points.append((new_lat, new_lng))
+                
+    print(f"-> Se generaron {len(points)} puntos de búsqueda.")
+    return points
+
 def obtener_salones_google():
-    salones_data = []
+    salones_dict = {}  # Diccionario para deduplicar por place_id
     
-    print("--- Buscando salones cerca de Tienda Alma ---")
+    grid_points = generate_grid(CENTER_LAT, CENTER_LNG, RADIO_TOTAL_METROS, STEP_METROS)
     
-    # 2. Búsqueda inicial (Nearby Search)
-    # Usamos keyword para captar 'salón de fiestas', 'multieventos', etc.
-    resultado = gmaps.places_nearby(
-        location=(CENTER_LAT, CENTER_LNG),
-        radius=3000,
-        keyword='salón de fiestas'
-    )
+    print(f"--- Iniciando búsqueda en {len(grid_points)} puntos ---")
     
-    while True:
-        for place in resultado.get('results', []):
-            place_id = place['place_id']
-            
-            # 3. Obtener detalles específicos (Place Details)
-            # Esto es lo que nos da el teléfono y la web
-            detalles = gmaps.place(
-                place_id=place_id,
-                fields=['name', 'formatted_address', 'formatted_phone_number', 'website', 'rating', 'url'],
-                language='es'
-            ).get('result', {})
-            
-            info = {
-                "Nombre": detalles.get('name'),
-                "Dirección": detalles.get('formatted_address'),
-                "Teléfono": detalles.get('formatted_phone_number', 'No disponible'),
-                "Sitio Web": detalles.get('website', 'No disponible'),
-                "Google Maps Link": detalles.get('url'),
-                "Calificación": detalles.get('rating', 'Sin calificar'),
-                "Place ID": place_id
-            }
-            salones_data.append(info)
-            print(f"Procesado: {info['Nombre']}")
-
-        # Manejo de paginación (Google da max 60 resultados en tandas de 20)
-        next_page_token = resultado.get('next_page_token')
-        if not next_page_token:
-            break
+    total_found = 0
+    total_new = 0
+    
+    for idx, (lat, lng) in enumerate(grid_points):
+        print(f"[{idx+1}/{len(grid_points)}] Buscando en {lat:.5f}, {lng:.5f}...")
         
-        time.sleep(2) # Pausa obligatoria para que el token sea válido
-        resultado = gmaps.places_nearby(page_token=next_page_token)
+        # Búsqueda en este punto del grid
+        try:
+            resultado = gmaps.places_nearby(
+                location=(lat, lng),
+                radius=RADIO_GRID_METROS,
+                keyword='salón de fiestas'
+            )
+        except Exception as e:
+            print(f"Error buscando en punto {idx+1}: {e}")
+            continue
 
+        while True:
+            results_list = resultado.get('results', [])
+            for place in results_list:
+                place_id = place['place_id']
+                total_found += 1
+                
+                # Si ya lo tenemos, saltar
+                if place_id in salones_dict:
+                    continue
+                
+                # Obtener detalles
+                try:
+                    detalles = gmaps.place(
+                        place_id=place_id,
+                        fields=['name', 'formatted_address', 'formatted_phone_number', 'website', 'rating', 'url'],
+                        language='es'
+                    ).get('result', {})
+                    
+                    info = {
+                        "Nombre": detalles.get('name'),
+                        "Dirección": detalles.get('formatted_address'),
+                        "Teléfono": detalles.get('formatted_phone_number', 'No disponible'),
+                        "Sitio Web": detalles.get('website', 'No disponible'),
+                        "Google Maps Link": detalles.get('url'),
+                        "Calificación": detalles.get('rating', 'Sin calificar'),
+                        "Place ID": place_id,
+                        "Lat Búsqueda": lat,
+                        "Lng Búsqueda": lng
+                    }
+                    
+                    salones_dict[place_id] = info
+                    total_new += 1
+                    print(f"  + Nuevo encontrado: {info['Nombre']}")
+                    
+                except Exception as e:
+                    print(f"  ! Error obteniendo detalles de {place_id}: {e}")
+
+            # Paginación dentro de este punto del grid
+            next_page_token = resultado.get('next_page_token')
+            if not next_page_token:
+                break
+            
+            time.sleep(2)
+            try:
+                resultado = gmaps.places_nearby(page_token=next_page_token)
+            except Exception as e:
+                print(f"Error en paginación: {e}")
+                break
+        
+        # Pequeña pausa para no saturar demasiado rápido (opcional, client lo maneja bien usualmente)
+        # time.sleep(0.5) 
+
+    print(f"\n--- Búsqueda finalizada ---")
+    print(f"Total bruto encontrados (con duplicados): {total_found}")
+    print(f"Total únicos guardados: {len(salones_dict)}")
+    
     # 4. Guardar en Excel
+    salones_data = list(salones_dict.values())
     df = pd.DataFrame(salones_data)
     if not df.empty:
-        archivo = "Salones_Lanus_GoogleMaps.xlsx"
+        archivo = "Salones_Lanus_GoogleMaps_Grid.xlsx"
         df.to_excel(archivo, index=False)
-        print(f"\n¡Éxito! Se guardaron {len(df)} salones en '{archivo}'")
+        print(f"¡Éxito! Se guardaron {len(df)} salones en '{archivo}'")
     else:
-        print("No se encontraron resultados.")
+        print("No se encontraron resultados en toda la cuadrícula.")
 
 # Ejecutar
-obtener_salones_google()
+if __name__ == "__main__":
+    obtener_salones_google()
