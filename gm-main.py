@@ -84,7 +84,7 @@ def obtener_salones_google():
             resultado = gmaps.places_nearby(
                 location=(lat, lng),
                 radius=RADIO_GRID_METROS,
-                keyword='salón de fiestas'
+                keyword='salón de fiestas' # Ingresar keyword de tipo de negocio
             )
         except Exception as e:
             print(f"Error buscando en punto {idx+1}: {e}")
