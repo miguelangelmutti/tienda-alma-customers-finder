@@ -41,8 +41,7 @@ tienda-alma-customers-finder/
 ├── gm-main.py              # Script principal de Google Maps API
 ├── osm-main.py             # Script principal de OpenStreetMap
 ├── README.md               # Este archivo
-├── xls/                    # Carpeta para exportar resultados en Excel
-└── __pycache__/            # Archivos compilados de Python
+└── xls/                    # Carpeta para exportar resultados en Excel
 ```
 
 ---
