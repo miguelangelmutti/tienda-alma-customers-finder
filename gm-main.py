@@ -2,9 +2,14 @@ import googlemaps
 import pandas as pd
 import time
 import math
+import os
+from dotenv import load_dotenv
+
+
 
 # 1. Configuración
-API_KEY = 'AIzaSyCF4GEREeZYS5laYt9Wd8nB3RZEP9NaGJs'
+load_dotenv()
+API_KEY = os.getenv("load_dotenv")
 gmaps = googlemaps.Client(key=API_KEY)
 
 # Coordenadas de "Tienda Alma" (Ituzaingó 2546, Lanús)
