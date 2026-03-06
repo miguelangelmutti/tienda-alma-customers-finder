@@ -29,7 +29,7 @@ Este proyecto utiliza dos enfoques complementarios para identificar y mapear sal
 - ✅ Recopilación de información detallada: nombre, categoría, dirección, teléfono, sitio web
 - ✅ Exportación de datos a archivos Excel (`.xlsx`)
 - ✅ Sistema de cuadrículas inteligente para cobertura completa
-- ✅ Geocodificación inversa y análisis de proximidad
+- ✅ Integra cálculo automático de "Score Compuesto" (Rating Bayesiano + Reseñas Normalizadas + Distancia)
 - ✅ Deduplicación y limpieza de datos
 
 ---
@@ -63,7 +63,8 @@ openpyxl>=3.6.0
 1. **Para Google Maps API (`gm-main.py`)**
    - Obtener una API Key de [Google Cloud Console](https://console.cloud.google.com/)
    - Habilitar Google Maps API
-   - Configurar la clave en la variable `API_KEY` en el script
+   - Configurar la clave en la variable `API_KEY` en el archivo `.env`
+   - Completar las variables de dirección y término de búsqueda (ver sección Uso)
 
 2. **Para OpenStreetMap (`osm-main.py`)**
    - No requiere autenticación
@@ -99,8 +100,15 @@ pip install -r requirements.txt
 python gm-main.py
 ```
 
-**Configuración ajustable en el script:**
-- `CENTER_LAT` / `CENTER_LNG`: Coordenadas del centro de búsqueda
+**Configuración en archivo `.env` (crear uno basado en `.env.example`):**
+- `API_KEY`: Tu clave de Google Maps
+- `ADDRESS_STREET_NAME`: Nombre de la calle (ej: *Ituzaingó*)
+- `ADDRESS_STREET_NUMBER`: Altura de la calle (ej: *2546*)
+- `ADDRESS_CITY_NAME`: Ciudad o Localidad (ej: *Lanús*)
+- `ADDRESS_COUNTRY`: Código de país, por defecto AR
+- `PLACE_KEYWORD`: Tipo de comercio a buscar (ej: *salón de fiestas*, *cotillón*)
+
+**Configuración ajustable en el script (`gm-main.py`):**
 - `RADIO_TOTAL_METROS`: Radio total a cubrir (ej: 3000m)
 - `RADIO_GRID_METROS`: Radio de cada burbuja de búsqueda (ej: 500m)
 - `STEP_METROS`: Distancia entre centros de burbujas (ej: 450m)
@@ -115,17 +123,20 @@ python osm-main.py
 
 ## 📈 Resultados
 
-Los resultados se exportan en formato Excel (`.xlsx`) en la carpeta `xls/` con la siguiente información:
+Los resultados se exportan directamente en el directorio raíz en formato Excel (`.xlsx`) con un nombre dinámico como `{TIPO_DE_COMERCIO}_{CIUDAD}_{AÑO_MES_DIA}.xlsx` con la siguiente información clave (las columnas varían levemente dependiendo el script):
 
 | Campo | Descripción |
 |-------|-------------|
-| Nombre | Nombre del salón o centro de eventos |
-| Categoría | Tipo de establecimiento |
+| Nombre | Nombre del comercio o centro de eventos |
+| Calificación | Rating promedio del establecimiento |
+| Cantidad de reseñas | Total de reviews recibidas |
+| Distancia (m) | Distancia desde el punto de origen (metros) |
+| rating_bayesiano | Rating ajustado matemáticamente por volumen de reseñas |
+| log_reviews_norm | Score normalizado de cantidad de reseñas recibidas |
+| distance_score | Puntuación penalizando la distancia de manera exponencial |
+| score | **Score Compuesto Final** para ranking (0.5 * Rating + 0.3 * Reviews + 0.2 * Distancia) |
 | Dirección | Ubicación completa |
-| Teléfono | Número de contacto (si disponible) |
-| Sitio Web | URL del sitio web (si disponible) |
-| Coordenadas | Latitud y longitud |
-| Distancia | Distancia desde Tienda Alma |
+| Teléfono | Número de contacto (si está disponible) |
 
 ---
 

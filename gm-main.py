@@ -1,5 +1,6 @@
 import googlemaps
 import pandas as pd
+import numpy as np
 import time
 import math
 import os
@@ -187,7 +188,56 @@ def obtener_comercios_google():
     # 4. Guardar en Excel
     comercios_data = list(comercios_dict.values())
     df = pd.DataFrame(comercios_data)
+    
     if not df.empty:
+        # --- CÁLCULO DE SCORE COMPUESTO Y RANKING ---
+        
+        # Convertir 'Calificación' a numérico (los 'Sin calificar' pasan a ser NaN)
+        df['Calificación_num'] = pd.to_numeric(df['Calificación'], errors='coerce')
+        
+        # 1. Rating bayesiano
+        C = df['Calificación_num'].mean()
+        if pd.isna(C):
+            C = 0.0  # Por si no hay ningún comercio calificado
+            
+        v = df['Cantidad de reseñas'].astype(float) # Cantidad de reseñas
+        m = 50 # Mínimo de reseñas de confianza
+        R = df['Calificación_num'].fillna(C) # Si no tiene rating asignamos el promedio global
+        
+        df['rating_bayesiano'] = (v / (v + m)) * R + (m / (v + m)) * C
+        
+        # 2. Score de cantidad de reseñas
+        # Usamos np.log1p que equivale a np.log(x + 1)
+        log_reviews = np.log1p(v)
+        min_lr = log_reviews.min()
+        max_lr = log_reviews.max()
+        
+        # Min-max scaling
+        if max_lr > min_lr:
+            df['log_reviews_norm'] = (log_reviews - min_lr) / (max_lr - min_lr)
+        else:
+            df['log_reviews_norm'] = 0.0
+            
+        # 3. Score de distancia
+        dist_km = df['Distancia (m)'] / 1000.0
+        df['distance_score'] = np.exp(-dist_km / 2.0)
+        
+        # 4. Score final
+        df['score'] = (0.5 * df['rating_bayesiano']) + (0.3 * df['log_reviews_norm']) + (0.2 * df['distance_score'])
+        
+        # 5. Ranking final
+        df = df.sort_values(by='score', ascending=False)
+        
+        # Reordenar columnas para cumplir con el output esperado manteniendo el resto al final
+        cols_esperadas = [
+            'Calificación', 'Cantidad de reseñas', 'Distancia (m)',
+            'rating_bayesiano', 'log_reviews_norm', 'distance_score', 'score'
+        ]
+        otras_cols = [c for c in df.columns if c not in cols_esperadas and c != 'Calificación_num']
+        df = df[otras_cols + cols_esperadas]
+        
+        # --- FIN CÁLCULO ---
+        
         fecha_hoy = datetime.now().strftime('%Y_%m_%d')
         keyword_limpio = PLACE_KEYWORD.replace(' ', '_').replace('/', '_')
         ciudad_limpia = ADDRESS_CITY_NAME.replace(' ', '_')
