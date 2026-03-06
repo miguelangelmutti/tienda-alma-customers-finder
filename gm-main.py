@@ -3,18 +3,39 @@ import pandas as pd
 import time
 import math
 import os
+from datetime import datetime
 from dotenv import load_dotenv
 
 
 
 # 1. Configuración
 load_dotenv()
-API_KEY = os.getenv("load_dotenv")
+API_KEY = os.getenv("API_KEY")
 gmaps = googlemaps.Client(key=API_KEY)
 
-# Coordenadas de "Tienda Alma" (Ituzaingó 2546, Lanús)
-CENTER_LAT = -34.7170609
-CENTER_LNG = -58.37529
+ADDRESS_STREET_NAME = os.getenv("ADDRESS_STREET_NAME")
+ADDRESS_STREET_NUMBER = os.getenv("ADDRESS_STREET_NUMBER")
+ADDRESS_CITY_NAME = os.getenv("ADDRESS_CITY_NAME")
+ADDRESS_COUNTRY = os.getenv("ADDRESS_COUNTRY", "AR")
+PLACE_KEYWORD = os.getenv("PLACE_KEYWORD", "salón de fiestas")
+
+# Obtener coordenadas desde la API de Google Maps
+print(f"Obteniendo coordenadas para: {ADDRESS_STREET_NAME} {ADDRESS_STREET_NUMBER}, {ADDRESS_CITY_NAME}, {ADDRESS_COUNTRY}...")
+geocode_result = gmaps.geocode(
+    address=f"{ADDRESS_STREET_NAME} {ADDRESS_STREET_NUMBER}",
+    components={
+        "locality": ADDRESS_CITY_NAME,
+        "country": ADDRESS_COUNTRY
+    }
+)
+
+if geocode_result:
+    location = geocode_result[0]['geometry']['location']
+    CENTER_LAT = location['lat']
+    CENTER_LNG = location['lng']
+    print(f"Coordenadas obtenidas: Lat {CENTER_LAT}, Lng {CENTER_LNG}")
+else:
+    raise ValueError("No se pudieron obtener las coordenadas para la dirección proporcionada.")
 
 # Configuración de búsqueda
 RADIO_TOTAL_METROS = 3000  # Radio total a cubrir
@@ -71,8 +92,8 @@ def calculate_distance(lat1, lon1, lat2, lon2):
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
     return R * c
 
-def obtener_salones_google():
-    salones_dict = {}  # Diccionario para deduplicar por place_id
+def obtener_comercios_google():
+    comercios_dict = {}  # Diccionario para deduplicar por place_id
     
     grid_points = generate_grid(CENTER_LAT, CENTER_LNG, RADIO_TOTAL_METROS, STEP_METROS)
     
@@ -89,7 +110,7 @@ def obtener_salones_google():
             resultado = gmaps.places_nearby(
                 location=(lat, lng),
                 radius=RADIO_GRID_METROS,
-                keyword='salón de fiestas' # Ingresar keyword de tipo de negocio
+                keyword=PLACE_KEYWORD
             )
         except Exception as e:
             print(f"Error buscando en punto {idx+1}: {e}")
@@ -102,14 +123,14 @@ def obtener_salones_google():
                 total_found += 1
                 
                 # Si ya lo tenemos, saltar
-                if place_id in salones_dict:
+                if place_id in comercios_dict:
                     continue
                 
                 # Obtener detalles
                 try:
                     detalles = gmaps.place(
                         place_id=place_id,
-                        fields=['name', 'formatted_address', 'formatted_phone_number', 'website', 'rating', 'url', 'geometry'],
+                        fields=['name', 'formatted_address', 'formatted_phone_number', 'website', 'rating', 'user_ratings_total', 'url', 'geometry'],
                         language='es'
                     ).get('result', {})
                     
@@ -129,6 +150,7 @@ def obtener_salones_google():
                         "Sitio Web": detalles.get('website', 'No disponible'),
                         "Google Maps Link": detalles.get('url'),
                         "Calificación": detalles.get('rating', 'Sin calificar'),
+                        "Cantidad de reseñas": detalles.get('user_ratings_total', 0),
                         "Distancia (m)": int(round(dist_metros, 0)),
                         "Place ID": place_id,
                         "Lat Búsqueda": lat,
@@ -136,7 +158,7 @@ def obtener_salones_google():
                         
                     }
                     
-                    salones_dict[place_id] = info
+                    comercios_dict[place_id] = info
                     total_new += 1
                     print(f"  + Nuevo encontrado: {info['Nombre']}")
                     
@@ -160,18 +182,22 @@ def obtener_salones_google():
 
     print(f"\n--- Búsqueda finalizada ---")
     print(f"Total bruto encontrados (con duplicados): {total_found}")
-    print(f"Total únicos guardados: {len(salones_dict)}")
+    print(f"Total únicos guardados: {len(comercios_dict)}")
     
     # 4. Guardar en Excel
-    salones_data = list(salones_dict.values())
-    df = pd.DataFrame(salones_data)
+    comercios_data = list(comercios_dict.values())
+    df = pd.DataFrame(comercios_data)
     if not df.empty:
-        archivo = "Salones_Lanus_GoogleMaps_Grid.xlsx"
+        fecha_hoy = datetime.now().strftime('%Y_%m_%d')
+        keyword_limpio = PLACE_KEYWORD.replace(' ', '_').replace('/', '_')
+        ciudad_limpia = ADDRESS_CITY_NAME.replace(' ', '_')
+        archivo = f"{keyword_limpio}_{ciudad_limpia}_{fecha_hoy}.xlsx"
+        
         df.to_excel(archivo, index=False)
-        print(f"¡Éxito! Se guardaron {len(df)} salones en '{archivo}'")
+        print(f"¡Éxito! Se guardaron {len(df)} comercios en '{archivo}'")
     else:
         print("No se encontraron resultados en toda la cuadrícula.")
 
 # Ejecutar
 if __name__ == "__main__":
-    obtener_salones_google()
+    obtener_comercios_google()
